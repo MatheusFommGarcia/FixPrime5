@@ -128,26 +128,31 @@ const rawProducts = [
   { id: 61, name: "48V Motosserra Eletrica Potente 2 Baterias Recarregavel Sem Fio Madeira Galho Bambu Arvore Folha Carpintaria", brand: "fixprime", category: "ferramentas", price: 204.00, image: "assets/produto61.png" }
 ];
 
-// Dinamicamente aplicar as novas categorias e os Links da Shopee
+// Dinamicamente aplicar as novas categorias, Links da Shopee e gerar "Quantidade Vendida"
 const products = rawProducts.map((p, index) => {
   let cat = 'manuais';
   const n = p.name.toLowerCase();
   
-  if (n.includes('kit') || n.includes('jogo') || n.includes('conjunto')) {
+  // Forçando o produto 56 (Serra Mármore) para máquinas
+  if (p.id === 56) {
+    cat = 'maquinas';
+  } else if (n.includes('kit') || n.includes('jogo') || n.includes('conjunto')) {
     cat = 'kits';
   } else if (p.category === 'eletricos' || n.includes('parafusadeira') || n.includes('furadeira') || n.includes('tico-tico') || n.includes('serra') || n.includes('esmeril') || n.includes('politriz')) {
     cat = 'maquinas';
   }
   
-  // Como as IDs agora são limpas (1 a 84), usamos o (id - 1) para pegar o link exato.
-  // Produtos após o ID 62 cairão no "else" e gerarão a busca genérica, já que há apenas 62 links.
   const linkIndex = p.id - 1;
   const productLink = shopeeLinks[linkIndex] 
                       ? shopeeLinks[linkIndex] 
                       : "https://shopee.com.br/search?keyword=" + encodeURIComponent(p.name);
 
-  return { ...p, category: cat, link: productLink };
+  // Gerando um número fixo/consistente de unidades vendidas simuladas baseado no ID para que não mude aleatoriamente
+  const soldCount = (p.id * 17 + 33) % 400 + 40; 
+
+  return { ...p, category: cat, link: productLink, sold: soldCount };
 });
+
 // Category names map atualizado
 const categoryNames = {
   'manuais': 'Ferramentas Manuais',
@@ -216,7 +221,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initMobileMenu();
   initCarousel();
   initFilters();
-  initProductCarousels(); // Inicializa o controle das setas das categorias
+  initProductCarousels();
   renderProducts();
   initModal();
   initMobileSheet();
@@ -456,7 +461,6 @@ function filterProducts(onlySale = false) {
   });
 }
 
-// Função para atrasar a execução e poupar processamento
 function debounce(func, delay) {
   let timeoutId;
   return function (...args) {
@@ -504,24 +508,18 @@ function searchProducts(query) {
   return products.filter(product => {
     const productText = normalizeText(`${product.name} ${product.brand} ${product.category}`);
     
-    // O produto DEVE corresponder a TODAS as palavras digitadas (ou aos seus sinônimos)
     return queryWords.every(word => {
-      // 1. Verifica se a palavra exata digitada está no texto do produto
       if (productText.includes(word)) return true;
-      
-      // 2. Se não estiver, verifica se a palavra digitada ativa algum grupo de sinônimos
       for (const [key, synonyms] of Object.entries(searchKeywords)) {
         if (key.includes(word) || word.includes(key)) {
-          // Se ativar, verifica se o produto contém algum desses sinônimos
           if (synonyms.some(synonym => productText.includes(synonym))) {
             return true;
           }
         }
       }
-      return false; // Se a palavra (nem seus sinônimos) estiverem no produto, descarta.
+      return false; 
     });
   }).sort((a, b) => {
-    // Prioriza os produtos onde o nome exato digitado aparece primeiro
     const aExact = normalizeText(a.name).includes(normalizedQuery);
     const bExact = normalizeText(b.name).includes(normalizedQuery);
     if (aExact && !bExact) return -1;
@@ -688,11 +686,11 @@ function generateProductCardHTML(product) {
         </button>
       </div>
       <div class="product-info">
-        <p class="product-brand">${product.brand}</p>
         <h3 class="product-name">${product.name}</h3>
-        <div class="product-price">
+        <div class="product-price" style="align-items: center;">
           <span class="product-price-current">R$ ${product.price.toFixed(2).replace('.', ',')}</span>
           ${product.originalPrice ? `<span class="product-price-original">R$ ${product.originalPrice.toFixed(2).replace('.', ',')}</span>` : ''}
+          <span class="product-sold" style="color: #000; font-size: 0.75rem; margin-left: 0.5rem;">${product.sold} vendidos</span>
         </div>
         <p class="product-installments">ou 12x de R$ ${(product.price / 12).toFixed(2).replace('.', ',')} sem juros</p>
         <div class="product-actions">
@@ -745,7 +743,6 @@ function renderProducts(onlySale = false) {
   renderToGrid(gridKits, secKits, 'kits');
   renderToGrid(gridMaquinas, secMaquinas, 'maquinas');
   
-  // Re-atachar eventos aos novos cards gerados
   document.querySelectorAll('.product-card').forEach(card => {
     card.addEventListener('click', (e) => {
       if (!e.target.closest('.product-favorite')) {
@@ -769,7 +766,7 @@ function toggleFavorite(productId) {
   } else {
     favorites.add(productId);
   }
-  renderProducts(); // Re-renderiza para atualizar visualmente
+  renderProducts(); 
 }
 
 // ===== Modal (Desktop/Mobile) =====
@@ -800,6 +797,15 @@ function closeModal() {
   }
 }
 
+// ===== Função para fechar o Mobile Sheet =====
+function closeMobileSheet() {
+  if (mobileSheet) {
+    mobileSheet.classList.remove('open');
+    document.body.style.overflow = ''; // Devolve o scroll à página
+    showFloatingSocial(); // Mostra os botões sociais novamente
+  }
+}
+
 // ===== Mobile Bottom Sheet =====
 function initMobileSheet() {
   if (mobileSheetBackdrop) {
@@ -819,9 +825,13 @@ function initMobileSheet() {
 function openMobileSheet(product) {
   if (!mobileSheet) return;
   
-  document.getElementById('mobileSheetBrand').textContent = product.brand.toUpperCase();
   document.getElementById('mobileSheetName').textContent = product.name;
   document.getElementById('mobileSheetPrice').textContent = `R$ ${product.price.toFixed(2).replace('.', ',')}`;
+  
+  const soldEl = document.getElementById('mobileSheetSold');
+  if(soldEl) {
+    soldEl.textContent = `${product.sold} vendidos`;
+  }
   
   const originalPriceEl = document.getElementById('mobileSheetOriginalPrice');
   if (product.originalPrice) {
@@ -831,15 +841,11 @@ function openMobileSheet(product) {
     originalPriceEl.style.display = 'none';
   }
   
-  document.getElementById('mobileSheetDescription').textContent = `Produto de alta qualidade da marca ${product.brand}. Ideal para profissionais e entusiastas.`;
-  
-  document.getElementById('mobileSheetSpecBrand').textContent = product.brand.charAt(0).toUpperCase() + product.brand.slice(1);
+  document.getElementById('mobileSheetDescription').textContent = product.name;
   document.getElementById('mobileSheetSpecCategory').textContent = categoryNames[product.category] || product.category;
   
-  // Imagem (Mantém a sua lógica original buscando os assets da sua pasta)
   document.getElementById('mobileSheetImage').innerHTML = `<img src="${product.image || ''}" alt="${product.name}" style="width:100%;height:100%;object-fit:cover;">`;
   
-  // AQUI FOI ALTERADO: Configurar Link da Shopee Dinâmico usando o array novo
   const buyBtn = document.getElementById('mobileSheetBuyBtn');
   if (buyBtn) {
     buyBtn.href = product.link;
@@ -848,15 +854,6 @@ function openMobileSheet(product) {
   mobileSheet.classList.add('open');
   document.body.style.overflow = 'hidden';
   hideFloatingSocial();
-}
-
-function closeMobileSheet() {
-  if (mobileSheet) {
-    mobileSheet.classList.remove('open');
-    document.body.style.overflow = '';
-    selectedProduct = null;
-    showFloatingSocial();
-  }
 }
 
 // ===== Função de Filtrar pelo Footer =====
